@@ -208,6 +208,13 @@ def fetch_radisoft_calls(start_str: str, end_str: str, ym: str, sap_set: set[str
     """Fetch live Radisoft Plus call counts per SAPAreaCode for [start_str..end_str] with local cache fallback."""
     cache_path = os.path.join(DATA_DIR, f"calls_cache_{ym.replace('-', '_')}.json")
     try:
+        # Fast preflight probe (6s connect) so cloud runners fall back quickly if Radisoft restricts non-BD IPs
+        requests.post(
+            "https://radisoftplus.com/api/v1/user_list",
+            json={"work_area_t": "19020", "designation_id": 4},
+            headers=RADISOFT_HEADERS,
+            timeout=(6, 10),
+        )
         zm_saps = [z["sap_code"] for z in hierarchy.get("zones", []) if z.get("sap_code")]
         if not zm_saps:
             r_sm = requests.post(
