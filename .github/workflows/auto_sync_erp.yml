@@ -1,0 +1,40 @@
+name: Auto-Sync Exium ERP Every 2 Hours
+
+on:
+  schedule:
+    - cron: '0 */2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync_erp:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Sync live Exium (EMP + EXM) ERP sales & rebuild docs/
+        env:
+          EXIUM_ERP_USER: ${{ secrets.EXIUM_ERP_USER || '19020' }}
+          EXIUM_ERP_PASS: ${{ secrets.EXIUM_ERP_PASS || 'Rs@123' }}
+          EXIUM_ERP_IP: ${{ secrets.EXIUM_ERP_IP || '119.148.9.185' }}
+        run: |
+          python -u scripts/sync_erp.py
+          python -u scripts/build_pages.py
+
+      - name: Commit and push updated data bundles
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/ docs/
+          git diff --cached --quiet || (git commit -m "chore: 2h ERP sales auto-sync" && git push)

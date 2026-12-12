@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Exium MUPS Budget and Sales</title>
+  <meta name="theme-color" content="#2563eb" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="static/img/icon-192.png" />
+  <link rel="apple-touch-icon" href="static/img/icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="static/css/app.css" />
+  <script>window.EXIUM_STATIC_MODE = true; window.EXIUM_DEFAULT_CLOUD_URL = "";</script>
+  <script defer src="static/js/xlsx.mini.min.js"></script>
+  <script defer src="static/js/adapter.js"></script>
+  <script defer src="static/js/app.js"></script>
+</head>
+<body>
+  <div id="appShell" class="app-shell">
+    <!-- Top Navigation Bar -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand-cluster">
+          <img src="static/img/exium-logo.png" alt="Exium" class="brand-logo" />
+          <div class="brand-text">
+            <h1 id="appTitleText" class="brand-title">Exium MUPS Budget and Sales</h1>
+            <div class="meta-pills">
+              <span id="lastUpdatedPill" class="meta-pill meta-pill-sync">Syncing...</span>
+              <span id="workingDaysPill" class="meta-pill meta-pill-cal">--/-- Days</span>
+              <span id="autoSyncPill" class="meta-pill meta-pill-auto">Auto 2h</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <select id="monthSelect" class="ctrl-select" aria-label="Select Month"></select>
+          <div id="userChip" class="user-chip hidden"></div>
+          <button id="installAppBtn" class="btn btn-soft hidden" type="button">Install App</button>
+          <button id="openLoginBtn" class="btn btn-primary" type="button">Sign In</button>
+          <button id="logoutBtn" class="btn btn-soft hidden" type="button">Sign Out</button>
+        </div>
+      </div>
+
+      <!-- Primary Workspace Tabs (visible when signed in) -->
+      <nav id="workspaceTabs" class="workspace-tabs hidden" aria-label="Workspace"></nav>
+    </header>
+
+    <!-- Main Dynamic Viewport -->
+    <main id="mainContent" class="main-content">
+      <div class="loading-stage">
+        <div class="spinner-ring"></div>
+        <span>Loading Exium data...</span>
+      </div>
+    </main>
+  </div>
+
+  <!-- Sign-In Modal -->
+  <div id="loginModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
+    <div class="modal-card login-modal-card">
+      <div class="modal-head">
+        <h2 id="loginTitle" class="modal-title">Sign In</h2>
+        <button id="closeLoginBtn" class="icon-close-btn" type="button" aria-label="Close">&times;</button>
+      </div>
+
+      <div class="role-tabs" id="loginRoleTabs">
+        <button type="button" class="role-tab active" data-role="mio">Sr. / MIO</button>
+        <button type="button" class="role-tab" data-role="rh">Regional Head</button>
+        <button type="button" class="role-tab" data-role="zh">Zonal Head</button>
+        <button type="button" class="role-tab" data-role="dh">Divisional Head</button>
+      </div>
+
+      <div id="hierarchyPickerBox" class="picker-box">
+        <div class="quick-sap-row">
+          <label class="field-label" for="quickSapInput">SAP Code / Quick Search</label>
+          <div class="input-row">
+            <input id="quickSapInput" class="ctrl-input" type="text" placeholder="SAP Code or Territory / Name..." autocomplete="off" />
+            <div id="quickSearchList" class="quick-dropdown hidden"></div>
+          </div>
+        </div>
+
+        <div class="cascade-grid" id="cascadeGrid">
+          <div class="field-group" id="fgDiv">
+            <label class="field-label" for="selDiv">Division</label>
+            <select id="selDiv" class="ctrl-select"></select>
+          </div>
+          <div class="field-group" id="fgZone">
+            <label class="field-label" for="selZone">Zone</label>
+            <select id="selZone" class="ctrl-select"></select>
+          </div>
+          <div class="field-group" id="fgReg">
+            <label class="field-label" for="selReg">Region</label>
+            <select id="selReg" class="ctrl-select"></select>
+          </div>
+          <div class="field-group" id="fgTerr">
+            <label class="field-label" for="selTerr">Territory</label>
+            <select id="selTerr" class="ctrl-select"></select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Selected Member Preview -->
+      <div id="selectedMemberPreview" class="member-preview hidden"></div>
+
+      <div class="pin-row">
+        <label class="field-label" for="pinInput">4-Digit PIN <span id="pinHintText" class="pin-hint"></span></label>
+        <div class="pin-flex">
+          <input id="pinInput" class="ctrl-input pin-input" type="password" inputmode="numeric" maxlength="12" placeholder="Last 4 digits" />
+          <button id="submitLoginBtn" class="btn btn-primary" type="button">Enter</button>
+        </div>
+      </div>
+
+      <div id="loginErrorBox" class="error-banner hidden"></div>
+
+      <div class="modal-foot-row">
+        <button id="adminRoleBtn" type="button" class="link-btn">Admin</button>
+        <span id="adminBackWrap" class="hidden"><button id="backFromAdminBtn" type="button" class="link-btn">Back to Field Sign In</button></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Congratulations & Shareable Poster Modal -->
+  <div id="celebrateModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card celebrate-card">
+      <button id="closeCelebrateBtn" class="icon-close-btn float-close" type="button" aria-label="Close">&times;</button>
+      <div id="celebrateBody" class="celebrate-body"></div>
+      <div class="celebrate-actions">
+        <button id="downloadPosterBtn" class="btn btn-primary" type="button">Download Card PNG</button>
+        <button id="dismissCelebrateBtn" class="btn btn-soft" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <canvas id="confettiCanvas" class="confetti-canvas hidden"></canvas>
+  <canvas id="posterCanvas" width="900" height="900" class="hidden"></canvas>
+  <div id="toastBanner" class="toast-banner hidden"></div>
+</body>
+</html>

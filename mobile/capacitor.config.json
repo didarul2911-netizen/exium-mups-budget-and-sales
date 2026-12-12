@@ -1,0 +1,9 @@
+{
+  "appId": "com.radiant.exium.mups",
+  "appName": "Exium MUPS Budget and Sales",
+  "webDir": "../docs",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  }
+}
