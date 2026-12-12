@@ -53,11 +53,13 @@ def _pin_hash(role: str, target_sap: str, pin: str) -> str:
     return hashlib.sha256(f"EXIUM_SALES:{role}:{target_sap}:{pin}".encode("utf-8")).hexdigest()
 
 
-def _eval_criteria(rec: dict, rules: dict) -> tuple[bool, int, int]:
+def _eval_criteria(rec: dict, rules: dict, terr_meta: dict | None = None) -> tuple[bool, int, int]:
     criteria = rules.get("criteria") or []
     if not criteria:
         return False, 0, 0
+    tm = terr_meta or {}
     metric_map = {
+        "p_ach_pct": rec.get("p_ach", rec.get("ach", 0)),
         "ach_pct": rec.get("ach", 0),
         "sales": rec.get("s", 0),
         "emp_share_pct": rec.get("emp_pct", 0),
@@ -67,6 +69,13 @@ def _eval_criteria(rec: dict, rules: dict) -> tuple[bool, int, int]:
         "days_cleared": rec.get("clr_days", 0),
         "streak": rec.get("streak", 0),
         "best_streak": rec.get("best_streak", 0),
+        "calls_total": rec.get("ct", 0),
+        "calls_exium": rec.get("ce", 0),
+        "calls_p1": rec.get("cp1", 0),
+        "calls_uniq": rec.get("cu", 0),
+        "cov_pct": rec.get("cov_pct", 0),
+        "doc_total": tm.get("doc_total", 0),
+        "doc_exium": tm.get("doc_exium", 0),
     }
     hits = 0
     for c in criteria:
@@ -136,10 +145,16 @@ def _reapply_config_to_bundle(config: dict) -> None:
                     rec["b"] = round(float(override_map[sap]), 2)
                 full_bud = rec["b"]
                 sales = rec["s"]
+                if excluded or rec.get("pb", 0) <= 0 or sap in override_map:
+                    rec["pb"] = round(full_bud * new_cal["elapsed_working_days"] / tot_w, 2) if full_bud > 0 else 0.0
+                prorata_bud = rec.get("pb", 0)
                 rec["ach"] = round((sales / full_bud * 100), 1) if full_bud > 0 else 0.0
+                rec["p_ach"] = round((sales / prorata_bud * 100), 1) if prorata_bud > 0 else rec["ach"]
                 rec["gap"] = max(0.0, round(full_bud - sales, 2))
                 rec["base_day"] = round(full_bud / tot_w, 2) if full_bud > 0 else 0.0
-                rec["next_day"] = round(rec["gap"] / rem_w, 2) if rem_w > 0 else rec["gap"]
+                raw_next = (rec["gap"] / rem_w) if rem_w > 0 else rec["gap"]
+                # Never drop below initial base_day once >=100% or ahead of pace, never negative
+                rec["next_day"] = round(max(rec["base_day"], raw_next), 2) if full_bud > 0 else 0.0
 
                 # Recompute daily cleared count & streak against updated non-Friday/holiday working days
                 days_cleared = 0
@@ -152,7 +167,8 @@ def _reapply_config_to_bundle(config: dict) -> None:
                     d_val = daily_vals[idx] if idx < len(daily_vals) else 0.0
                     if d_meta["date"] <= latest_posted and d_meta["is_working"] and last_day_num > 0:
                         rem_at_day = max(tot_w - w_passed, 1)
-                        req = max(0.0, (full_bud - cum_before) / rem_at_day) if full_bud > 0 else 0.0
+                        raw_req = (full_bud - cum_before) / rem_at_day if full_bud > 0 else 0.0
+                        req = max(rec["base_day"], raw_req) if full_bud > 0 else 0.0
                         if full_bud > 0 and d_val >= req * 0.999:
                             days_cleared += 1
                             cur_streak += 1
@@ -184,6 +200,7 @@ def _reapply_config_to_bundle(config: dict) -> None:
                     "es": 0.0,
                     "xs": 0.0,
                     "ach": 0.0,
+                    "p_ach": 0.0,
                     "gap": round(fb, 2),
                     "base_day": round(fb / tot_w, 2),
                     "next_day": round(fb / tot_w, 2),
@@ -193,9 +210,15 @@ def _reapply_config_to_bundle(config: dict) -> None:
                     "clr_days": 0,
                     "streak": 0,
                     "best_streak": 0,
+                    "ct": 0,
+                    "ce": 0,
+                    "cp1": 0,
+                    "cu": 0,
+                    "cov_pct": 0.0,
                     "skus": [0, 0, 0, 0, 0],
                     "sku_buds": [0, 0, 0, 0, 0],
                     "daily": [0.0] * len(b_cal["all_days"]),
+                    "daily_calls": [0] * len(b_cal["all_days"]),
                 }
             months[b_ym] = {"calendar": b_cal, "territories": b_terrs}
 
@@ -283,11 +306,12 @@ def service_worker():
     return resp
 
 
-def _build_leaderboard_and_calendars(bundle: dict, config: dict) -> tuple[dict, dict]:
+def _build_leaderboard_and_calendars(bundle: dict, config: dict, hierarchy: dict | None = None) -> tuple[dict, dict]:
     """Build public leaderboard (without raw BDT amounts) and working calendars per month."""
     leaderboard_by_month = {}
     calendars = {}
     award_rules = config.get("award_rules", {})
+    h_map = {t["sap_code"]: t for t in (hierarchy or {}).get("territories", [])}
     for ym, mobj in bundle.get("months", {}).items():
         calendars[ym] = mobj.get("calendar", {})
         rules = award_rules.get(ym, {})
@@ -295,22 +319,27 @@ def _build_leaderboard_and_calendars(bundle: dict, config: dict) -> tuple[dict, 
         for sap, rec in mobj.get("territories", {}).items():
             if rec.get("b", 0) <= 0 and rec.get("s", 0) <= 0:
                 continue
-            met, hits, total_rules = _eval_criteria(rec, rules)
+            met, hits, total_rules = _eval_criteria(rec, rules, h_map.get(sap))
             rows.append(
                 {
                     "sap": sap,
                     "ach": rec.get("ach", 0),
+                    "p_ach": rec.get("p_ach", rec.get("ach", 0)),
                     "emp_pct": rec.get("emp_pct", 0),
                     "gr_pct": rec.get("gr_pct", 0),
                     "clr_days": rec.get("clr_days", 0),
                     "streak": rec.get("streak", 0),
                     "best_streak": rec.get("best_streak", 0),
+                    "ct": rec.get("ct", 0),
+                    "ce": rec.get("ce", 0),
+                    "cu": rec.get("cu", 0),
+                    "cov_pct": rec.get("cov_pct", 0),
                     "award_met": met,
                     "award_hits": hits,
                     "award_total": total_rules,
                 }
             )
-        rows.sort(key=lambda r: (-r["ach"], -r["emp_pct"], -r["clr_days"]))
+        rows.sort(key=lambda r: (-r["p_ach"], -r["emp_pct"], -r["clr_days"]))
         leaderboard_by_month[ym] = rows
     return leaderboard_by_month, calendars
 
@@ -325,11 +354,13 @@ def api_bootstrap():
         "app_title": config.get("app_title", "Exium MUPS Budget and Sales"),
         "brand_subtitle": config.get("brand_subtitle", "Exium (EXM + EMP)"),
         "sync_interval_hours": config.get("sync_interval_hours", 2),
+        "top_leaderboard_limit": config.get("top_leaderboard_limit", 50),
         "excluded_holidays": config.get("excluded_holidays", []),
         "award_rules": config.get("award_rules", {}),
+        "congrats_rules": config.get("congrats_rules", {"enabled": True, "title": "Target Achievement Congratulations", "match_mode": "ALL", "criteria": [{"id": "cg1", "label": "Full Month Budget Ach %", "metric": "ach_pct", "op": ">=", "target": 100}]}),
     }
 
-    leaderboard_by_month, calendars = _build_leaderboard_and_calendars(bundle, config)
+    leaderboard_by_month, calendars = _build_leaderboard_and_calendars(bundle, config, hierarchy)
 
     return jsonify(
         {
@@ -429,7 +460,7 @@ def api_admin_config():
         return jsonify({"ok": False, "error": "Admin access required"}), 403
     payload = request.get_json(force=True, silent=True) or {}
     cfg = _read_json_cached("config", CONFIG_PATH)
-    for key in ("app_title", "brand_subtitle", "excluded_holidays", "award_rules", "budgets_2027", "sync_interval_hours"):
+    for key in ("app_title", "brand_subtitle", "excluded_holidays", "award_rules", "congrats_rules", "top_leaderboard_limit", "budgets_2027", "sync_interval_hours"):
         if key in payload:
             cfg[key] = payload[key]
     with open(CONFIG_PATH, "w", encoding="utf-8") as f:
@@ -438,8 +469,9 @@ def api_admin_config():
     _reapply_config_to_bundle(cfg)
     if os.environ.get("EXIUM_REBUILD_PAGES_ON_SYNC", "1") == "1":
         build_pages.build_pages(os.environ.get("EXIUM_DEFAULT_CLOUD_URL", ""))
+    hierarchy = _read_json_cached("hierarchy", HIERARCHY_PATH)
     bundle = _read_json_cached("bundle", SALES_BUNDLE_PATH)
-    lb, _ = _build_leaderboard_and_calendars(bundle, cfg)
+    lb, _ = _build_leaderboard_and_calendars(bundle, cfg, hierarchy)
     return jsonify({"ok": True, "config": cfg, "scoped": _build_scoped_payload(auth), "leaderboard": lb})
 
 
@@ -471,8 +503,9 @@ def api_upload_2027_budgets():
     _CACHE["mtimes"].pop("config", None)
     cfg = _read_json_cached("config", CONFIG_PATH)
     _reapply_config_to_bundle(cfg)
+    hierarchy = _read_json_cached("hierarchy", HIERARCHY_PATH)
     bundle = _read_json_cached("bundle", SALES_BUNDLE_PATH)
-    lb, _ = _build_leaderboard_and_calendars(bundle, cfg)
+    lb, _ = _build_leaderboard_and_calendars(bundle, cfg, hierarchy)
     return jsonify({"ok": True, **res, "config": cfg, "scoped": _build_scoped_payload(auth), "leaderboard": lb})
 
 

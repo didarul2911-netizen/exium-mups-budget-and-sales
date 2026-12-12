@@ -12,6 +12,10 @@ FF_LIST_PATH = os.environ.get(
     "EXIUM_FF_LIST_PATH",
     r"G:\Exium\Rx Generation App\data\Updated FF List.xlsx",
 )
+MM_PATH = os.environ.get(
+    "EXIUM_MARKET_MAPPING_PATH",
+    r"G:\Exium\Rx Generation App\Market Mapping\Market Mapping.xlsx",
+)
 PIC_SRC_DIR = os.environ.get("EXIUM_PIC_DIR", r"g:\PIC")
 FALLBACK_PIC_DIR = r"G:\Exium\Exium FF Everything\PIC"
 
@@ -106,6 +110,55 @@ def compress_portrait(src_path: str, dst_path: str) -> bool:
         return True
     except Exception:
         return False
+
+
+def load_market_mapping_counts() -> dict[str, dict]:
+    """Count total & Exium (EMP/EXM) mapped doctors per SAPAreaCode from Market Mapping.xlsx."""
+    if not os.path.exists(MM_PATH):
+        print(f"[!] Market Mapping not found at {MM_PATH}, skipping doctor counts.", flush=True)
+        return {}
+    wb = openpyxl.load_workbook(MM_PATH, read_only=True, data_only=True)
+    ws = wb["MM_Team-A"] if "MM_Team-A" in wb.sheetnames else wb.active
+
+    counts: dict[str, dict] = {}
+    seen_docs: set[tuple[str, str]] = set()
+    hdr: dict[str, int] = {}
+
+    for idx, r in enumerate(ws.iter_rows(values_only=True), start=1):
+        if idx < 3:
+            continue
+        if idx == 3:
+            hdr = {clean_str(col): i for i, col in enumerate(r) if col is not None}
+            continue
+        sap = clean_str(r[hdr["SAPAreaCode"]])
+        dr_id = clean_str(r[hdr["DrChildID"]])
+        if not sap or not dr_id:
+            continue
+        key = (sap, dr_id)
+        if key in seen_docs:
+            continue
+        seen_docs.add(key)
+
+        emp_cat = clean_str(r[hdr.get("EMP", -1)]).upper() if "EMP" in hdr else ""
+        exm_cat = clean_str(r[hdr.get("EXM", -1)]).upper() if "EXM" in hdr else ""
+        cats = [c for c in (emp_cat, exm_cat) if c]
+
+        c = counts.setdefault(sap, {"doc_total": 0, "doc_exium": 0, "doc_core": 0, "doc_support": 0, "doc_prospect": 0})
+        c["doc_total"] += 1
+        if cats:
+            c["doc_exium"] += 1
+            if any(x.endswith("1") for x in cats):
+                c["doc_core"] += 1
+            elif any(x.endswith("2") for x in cats):
+                c["doc_support"] += 1
+            elif any(x.endswith("3") for x in cats):
+                c["doc_prospect"] += 1
+            else:
+                c["doc_support"] += 1
+
+    wb.close()
+    print(f"Indexed Market Mapping across {len(counts)} territories ({len(seen_docs):,} doctors).", flush=True)
+    return counts
 
 
 def main():
@@ -243,7 +296,10 @@ def main():
                 available_pics.add(sc)
                 total_bytes += os.path.getsize(dst)
 
-    # Mark has_pic flag on all entities
+    # Load Market Mapping doctor counts per territory
+    mm_counts = load_market_mapping_counts()
+
+    # Mark has_pic + doctor counts on all entities
     for d in divisions.values():
         d["has_pic"] = d["head_sap"] in available_pics
     for z in zones.values():
@@ -252,6 +308,12 @@ def main():
         reg["has_pic"] = reg["head_sap"] in available_pics
     for t in territories.values():
         t["has_pic"] = t["mio_sap"] in available_pics
+        dc = mm_counts.get(t["sap_code"], {})
+        t["doc_total"] = dc.get("doc_total", 0)
+        t["doc_exium"] = dc.get("doc_exium", 0)
+        t["doc_core"] = dc.get("doc_core", 0)
+        t["doc_support"] = dc.get("doc_support", 0)
+        t["doc_prospect"] = dc.get("doc_prospect", 0)
 
     admin_pw = os.environ.get("EXIUM_ADMIN_PASSWORD", "Exium MUPS")
     hierarchy = {

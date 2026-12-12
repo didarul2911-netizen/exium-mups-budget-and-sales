@@ -105,10 +105,12 @@
     };
   }
 
-  function evalCriteria(rec, rules) {
+  function evalCriteria(rec, rules, terrMeta) {
     const criteria = (rules && rules.criteria) || [];
     if (!criteria.length) return { met: false, hits: 0, total: 0 };
+    const tm = terrMeta || {};
     const map = {
+      p_ach_pct: rec.p_ach != null ? rec.p_ach : (rec.ach || 0),
       ach_pct: rec.ach || 0,
       sales: rec.s || 0,
       emp_share_pct: rec.emp_pct || 0,
@@ -117,7 +119,14 @@
       growth_pct: rec.gr_pct || 0,
       days_cleared: rec.clr_days || 0,
       streak: rec.streak || 0,
-      best_streak: rec.best_streak || 0
+      best_streak: rec.best_streak || 0,
+      calls_total: rec.ct || 0,
+      calls_exium: rec.ce || 0,
+      calls_p1: rec.cp1 || 0,
+      calls_uniq: rec.cu || 0,
+      cov_pct: rec.cov_pct || 0,
+      doc_total: tm.doc_total || 0,
+      doc_exium: tm.doc_exium || 0
     };
     let hits = 0;
     for (const c of criteria) {
@@ -152,10 +161,16 @@
         if (ov[sap] !== undefined) rec.b = Number(ov[sap]);
         const fb = rec.b || 0;
         const s = rec.s || 0;
+        if (excluded.size > 0 || !rec.pb || ov[sap] !== undefined) {
+          rec.pb = fb > 0 ? Math.round((fb * newCal.elapsed_working_days / totW) * 100) / 100 : 0;
+        }
+        const pb = rec.pb || 0;
         rec.ach = fb > 0 ? Math.round((s / fb) * 1000) / 10 : 0;
+        rec.p_ach = pb > 0 ? Math.round((s / pb) * 1000) / 10 : rec.ach;
         rec.gap = Math.max(0, Math.round((fb - s) * 100) / 100);
         rec.base_day = fb > 0 ? Math.round((fb / totW) * 100) / 100 : 0;
-        rec.next_day = remW > 0 ? Math.round((rec.gap / remW) * 100) / 100 : rec.gap;
+        const rawNext = remW > 0 ? (rec.gap / remW) : rec.gap;
+        rec.next_day = fb > 0 ? Math.round(Math.max(rec.base_day, rawNext) * 100) / 100 : 0;
 
         let clr = 0, streak = 0, best = 0, cum = 0, wPassed = 0;
         const daily = rec.daily || [];
@@ -163,7 +178,8 @@
           const dv = Number(daily[idx] || 0);
           if (dm.date <= latestPosted && dm.is_working && lastDayNum > 0) {
             const remAtDay = Math.max(totW - wPassed, 1);
-            const req = fb > 0 ? Math.max(0, (fb - cum) / remAtDay) : 0;
+            const rawReq = fb > 0 ? (fb - cum) / remAtDay : 0;
+            const req = fb > 0 ? Math.max(rec.base_day, rawReq) : 0;
             if (fb > 0 && dv >= req * 0.999) {
               clr++; streak++; if (streak > best) best = streak;
             } else {
@@ -190,20 +206,24 @@
         const fb = Number(bmap[t.sap_code] || 0);
         terrs[t.sap_code] = {
           b: Math.round(fb * 100) / 100, pb: 0, s: 0, pm: 0, es: 0, xs: 0,
-          ach: 0, gap: Math.round(fb * 100) / 100,
+          ach: 0, p_ach: 0, gap: Math.round(fb * 100) / 100,
           base_day: Math.round((fb / totW) * 100) / 100,
           next_day: Math.round((fb / totW) * 100) / 100,
           emp_pct: 0, gr_val: 0, gr_pct: 0, clr_days: 0, streak: 0, best_streak: 0,
-          skus: [0, 0, 0, 0, 0], sku_buds: [0, 0, 0, 0, 0], daily: new Array(cal.all_days.length).fill(0)
+          ct: 0, ce: 0, cp1: 0, cu: 0, cov_pct: 0,
+          skus: [0, 0, 0, 0, 0], sku_buds: [0, 0, 0, 0, 0],
+          daily: new Array(cal.all_days.length).fill(0),
+          daily_calls: new Array(cal.all_days.length).fill(0)
         };
       }
       months[ym] = { calendar: cal, territories: terrs };
     }
   }
 
-  function buildLeaderboard(bundle, config) {
+  function buildLeaderboard(bundle, config, hierarchy) {
     const out = {};
     const rulesMap = config.award_rules || {};
+    const hMap = new Map((hierarchy && hierarchy.territories ? hierarchy.territories : []).map((t) => [t.sap_code, t]));
     for (const ym of Object.keys(bundle.months || {})) {
       const rules = rulesMap[ym] || {};
       const rows = [];
@@ -211,21 +231,26 @@
       for (const sap of Object.keys(terrs)) {
         const rec = terrs[sap];
         if ((rec.b || 0) <= 0 && (rec.s || 0) <= 0) continue;
-        const ev = evalCriteria(rec, rules);
+        const ev = evalCriteria(rec, rules, hMap.get(sap));
         rows.push({
           sap,
           ach: rec.ach || 0,
+          p_ach: rec.p_ach != null ? rec.p_ach : (rec.ach || 0),
           emp_pct: rec.emp_pct || 0,
           gr_pct: rec.gr_pct || 0,
           clr_days: rec.clr_days || 0,
           streak: rec.streak || 0,
           best_streak: rec.best_streak || 0,
+          ct: rec.ct || 0,
+          ce: rec.ce || 0,
+          cu: rec.cu || 0,
+          cov_pct: rec.cov_pct || 0,
           award_met: ev.met,
           award_hits: ev.hits,
           award_total: ev.total
         });
       }
-      rows.sort((a, b) => (b.ach - a.ach) || (b.emp_pct - a.emp_pct) || (b.clr_days - a.clr_days));
+      rows.sort((a, b) => (b.p_ach - a.p_ach) || (b.emp_pct - a.emp_pct) || (b.clr_days - a.clr_days));
       out[ym] = rows;
     }
     return out;
@@ -311,7 +336,7 @@
 
       const calendars = {};
       for (const ym of Object.keys(bundle.months || {})) calendars[ym] = bundle.months[ym].calendar;
-      const leaderboard = buildLeaderboard(bundle, config);
+      const leaderboard = buildLeaderboard(bundle, config, hierarchy);
 
       let savedSession = null;
       let scoped = null;
@@ -409,7 +434,7 @@
         ok: true,
         config: StaticCache.config,
         scoped: filterAllowedTerritories(auth, StaticCache.hierarchy, StaticCache.bundle, StaticCache.config),
-        leaderboard: buildLeaderboard(StaticCache.bundle, StaticCache.config)
+        leaderboard: buildLeaderboard(StaticCache.bundle, StaticCache.config, StaticCache.hierarchy)
       };
     },
 

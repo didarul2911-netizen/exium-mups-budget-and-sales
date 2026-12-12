@@ -638,31 +638,162 @@ html, body {
   gap: 18px;
 }
 
-/* Milestones */
-.milestone-grid {
+/* Competitive Ach% Pace Track + Run-Rate Dial */
+.pace-track-panel {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: 1fr 220px;
+  gap: 16px;
+  align-items: center;
+  background: linear-gradient(135deg, #ffffff 0%, #eff6ff 55%, #ecfdf5 100%);
+  border: 1px solid #cfe0ff;
+  border-radius: var(--radius);
+  padding: 18px;
+  box-shadow: var(--shadow-sm);
+}
+.pace-lane-box { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.pace-lane-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pace-lane-wrap {
+  position: relative;
+  padding: 34px 18px 24px;
+}
+.pace-lane-rail {
+  height: 14px;
+  background: linear-gradient(90deg, #fee2e2 0%, #fef3c7 40%, #dbeafe 65%, #d1fae5 100%);
+  border-radius: 999px;
+  position: relative;
+  border: 1px solid #cbd5e1;
+}
+.pace-lane-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #2563eb, #059669);
+  transition: width 0.25s ease;
+}
+.pace-target-flag {
+  position: absolute;
+  top: -32px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  z-index: 2;
+}
+.pace-target-flag span {
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #4f46e5;
+  color: #fff;
+  white-space: nowrap;
+}
+.pace-target-stem {
+  width: 2px;
+  height: 32px;
+  background: #4f46e5;
+}
+.pace-ticks {
+  position: relative;
+  height: 18px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  margin-top: 12px;
+}
+.pace-tick {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.pace-runner-marker {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 4;
+  transition: left 0.25s ease;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.pace-runner-marker .avatar,
+.pace-runner-marker .avatar-fallback {
+  width: 40px;
+  height: 40px;
+  border: 3px solid #2563eb;
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
+}
+.pace-runner-marker.ahead .avatar,
+.pace-runner-marker.ahead .avatar-fallback {
+  border-color: #059669;
+  box-shadow: 0 4px 14px rgba(5, 150, 105, 0.35);
+}
+/* Speed Dial Box */
+.speed-dial-box {
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 4px;
+}
+.speed-dial-svg { width: 150px; height: 86px; overflow: visible; }
+.speed-dial-val { font-size: 1.15rem; font-weight: 800; color: var(--ink); line-height: 1.1; }
+.speed-dial-lbl { font-size: 0.72rem; font-weight: 700; color: var(--ink-muted); }
+
+/* Charts & Doctor/Call Panels */
+.chart-box { width: 100%; position: relative; }
+.chart-svg { width: 100%; height: 220px; display: block; overflow: visible; }
+.chart-legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 0.75rem; font-weight: 700; color: var(--ink-muted); }
+.legend-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 4px; vertical-align: middle; }
+.doc-stat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.doc-mini-box {
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px;
+  text-align: center;
+}
+.doc-mini-val { font-size: 1.18rem; font-weight: 800; color: var(--ink); }
+.doc-mini-lbl { font-size: 0.72rem; font-weight: 700; color: var(--ink-muted); margin-top: 2px; }
+.self-rank-bar {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #eff6ff 0%, #e0e7ff 100%);
+  border: 1px solid #bfdbfe;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
 }
-.milestone-tile {
-  border-radius: 14px;
-  padding: 12px 10px;
+
+/* Adjustable Admin Working Calendar */
+.adm-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+.adm-cal-day {
   border: 1px solid var(--border);
-  background: var(--surface-soft);
+  border-radius: 10px;
+  padding: 6px 4px;
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  background: var(--emerald-soft);
+  color: #065f46;
   text-align: center;
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  align-items: center;
+  gap: 2px;
 }
-.milestone-tile.unlocked {
-  background: linear-gradient(135deg, #ecfdf5 0%, #eff6ff 100%);
-  border-color: #86efac;
-  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.14);
-  cursor: pointer;
-}
-.milestone-val { font-size: 1rem; font-weight: 800; color: var(--ink); }
-.milestone-name { font-size: 0.74rem; font-weight: 700; color: var(--ink-muted); }
+.adm-cal-day.is-friday { background: #f1f5f9; color: #94a3b8; cursor: default; }
+.adm-cal-day.is-holiday { background: var(--rose-soft); border-color: #fecdd3; color: var(--rose); }
 
 /* Award Rules List */
 .rule-meter-list { display: flex; flex-direction: column; gap: 11px; }
@@ -959,6 +1090,7 @@ html, body {
 /* Responsive Breakpoints */
 @media (max-width: 1024px) {
   .mio-hero-grid { grid-template-columns: 1fr; }
+  .pace-track-panel { grid-template-columns: 1fr; }
   .pulse-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .split-grid, .admin-grid { grid-template-columns: 1fr; }
 }
@@ -970,16 +1102,16 @@ html, body {
   .meta-pill { font-size: 0.66rem; padding: 2px 7px; }
   .main-content { padding: 14px 12px 42px; }
   .pulse-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .doc-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .podium-grid { grid-template-columns: 1fr; }
   .podium-rank-1 { order: 1; }
   .podium-rank-2 { order: 2; }
   .podium-rank-3 { order: 3; }
   .target-duo, .sim-compare-bars, .cascade-grid { grid-template-columns: 1fr; }
   .role-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .day-grid { gap: 5px; }
+  .day-grid, .adm-cal-grid { gap: 5px; }
   .day-cell { min-height: 54px; padding: 6px 3px; }
   .day-amt { font-size: 0.66rem; }
-  .milestone-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sku-row { grid-template-columns: 92px 1fr 78px; gap: 6px; font-size: 0.76rem; }
   .criteria-builder-row { grid-template-columns: 1fr; }
 }

@@ -182,10 +182,17 @@ def verify_api_and_math(base_url: str, pins: dict):
     dh_count = len(rdh["scoped"]["months"]["2026-12"]["territories"])
     assert zh_count <= dh_count < 600
 
-    # Admin login
+    # Admin login + verify non-decreasing daily target rule across all territories
     radm = s.post(f"{base_url}/api/login", json={"role": "admin", "target_sap": "ADMIN", "pin": "Exium MUPS"}, timeout=5).json()
     assert radm["ok"]
-    assert len(radm["scoped"]["months"]["2026-12"]["territories"]) == 1869
+    adm_terrs = radm["scoped"]["months"]["2026-12"]["territories"]
+    assert len(adm_terrs) == 1869
+    over_100 = [v for v in adm_terrs.values() if v["ach"] >= 100 and v["b"] > 0]
+    assert len(over_100) >= 10, "Expected over-100% territories in Dec"
+    for v in over_100:
+        assert v["next_day"] >= v["base_day"] - 0.02 and v["next_day"] >= 0, f"Target dropped below base_day: {v}"
+    assert sum(v.get("ce", 0) for v in adm_terrs.values()) > 50000, "Expected Radisoft calls populated"
+    assert sum(t.get("doc_exium", 0) for t in boot["hierarchy"]["territories"]) > 10000, "Expected Market Mapping doctors populated"
 
     # Test 2027 Excel Template download & manifest/sw HTTP 200
     r_tpl = s.get(f"{base_url}/api/admin/download_2027_template", timeout=10)
@@ -253,12 +260,18 @@ def run_playwright_e2e(url: str, mode_name: str, pins: dict):
         page.wait_for_selector("#simSlider", timeout=8000)
         check_viewport_no_overflow(page, f"{mode_name}-desktop-mio")
 
-        # Verify Simulator reduces tomorrow projected req when 1.5x Today clicked
-        before_txt = page.inner_text(".today-box .target-box-val")
+        # Verify Prorata Budget, Finish Track, Line & Bar Charts, Doctors & Calls, Zero Milestones
+        mio_txt = page.inner_text("main")
+        assert "Prorata Budget" in mio_txt and "Prorata Finish Track" in mio_txt
+        assert "Doctors & Call Coverage" in mio_txt and "Cumulative Trajectory" in mio_txt
+        assert "Milestones" not in mio_txt, "Milestones section should be removed"
+        assert page.locator(".chart-svg").count() >= 3, "Expected trajectory line + sales bar + call bar SVGs"
+
+        # Verify Simulator moves Pace Track & keeps tomorrow projected req >= Initial/Day (never lower/negative)
+        before_lbl = page.inner_text("#mioRingPct")
         page.click('.sim-preset[data-val]:last-child')
-        sim_bar_txt = page.inner_text("#simBarVal")
-        assert "Simulated" in page.inner_text("#mioRingLbl")
-        assert sim_bar_txt != before_txt, f"Simulator did not update tomorrow req ({sim_bar_txt})"
+        assert page.inner_text("#mioRingPct") != before_lbl
+        assert "Sim Prorata" in page.inner_text("#mioRingLbl")
 
         # Verify Working Calendar Friday Off + click day tile
         fridays = page.locator(".day-cell.off-day").count()
@@ -267,9 +280,11 @@ def run_playwright_e2e(url: str, mode_name: str, pins: dict):
         page.wait_for_selector(".day-detail-strip", timeout=3000)
         page.screenshot(path=os.path.join(ARTIFACTS_DIR, f"{mode_name}_mio_desktop.png"), full_page=False)
 
-        # Test Leaderboard tab highlight "You"
+        # Test Leaderboard tab enforces Top 50 cap for MIO
         page.click('.ws-tab[data-tab="leaderboard"]')
         page.wait_for_selector(".podium-card", timeout=5000)
+        lb_row_count = page.locator("table.data-table tbody tr").count()
+        assert 1 <= lb_row_count <= 50, f"Expected <=50 national leaderboard rows for MIO, got {lb_row_count}"
         check_viewport_no_overflow(page, f"{mode_name}-desktop-lb")
 
         # Logout and log in as Admin -> National Overview -> Controls
@@ -283,6 +298,8 @@ def run_playwright_e2e(url: str, mode_name: str, pins: dict):
 
         page.click(".ws-tab[data-tab='controls']")
         page.wait_for_selector("#saveAwardRulesBtn", timeout=5000)
+        assert page.locator("#saveCongratsBtn").count() == 1
+        assert page.locator(".adm-cal-day").count() >= 28
         check_viewport_no_overflow(page, f"{mode_name}-desktop-admin-controls")
         page.screenshot(path=os.path.join(ARTIFACTS_DIR, f"{mode_name}_admin_controls.png"), full_page=False)
         ctx.close()

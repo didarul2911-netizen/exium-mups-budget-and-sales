@@ -54,30 +54,28 @@ DEFAULT_CONFIG = {
     "app_title": "Exium MUPS Budget and Sales",
     "brand_subtitle": "Exium (EXM + EMP)",
     "sync_interval_hours": 2,
+    "top_leaderboard_limit": 50,
     "excluded_holidays": [],  # YYYY-MM-DD strings excluded in addition to Fridays
-    "award_rules": {
-        "2026-12": {
-            "award_title": "December Excellence Award",
-            "reward_label": "3,000 Award",
-            "match_mode": "ALL",
-            "criteria": [
-                {"id": "c1", "label": "Exium Ach %", "metric": "ach_pct", "op": ">=", "target": 100},
-                {"id": "c2", "label": "Sales Growth vs Last Month", "metric": "growth_val", "op": ">=", "target": 20000},
-                {"id": "c3", "label": "Daily Requirement Cleared Days", "metric": "days_cleared", "op": ">=", "target": 12},
-            ],
-        },
-        "2027-01": {
-            "award_title": "January 2027 MIO Award",
-            "reward_label": "3,000 Award",
-            "match_mode": "ALL",
-            "criteria": [
-                {"id": "c1", "label": "Exium Ach %", "metric": "ach_pct", "op": ">=", "target": 100},
-                {"id": "c2", "label": "Exium MUPS (EMP) Share %", "metric": "emp_share_pct", "op": ">=", "target": 60},
-                {"id": "c3", "label": "Daily Requirement Cleared Days", "metric": "days_cleared", "op": ">=", "target": 14},
-            ],
-        },
+    "award_rules": {},  # Strictly configured per month via Admin panel
+    "congrats_rules": {
+        "enabled": True,
+        "title": "Target Achievement Congratulations",
+        "match_mode": "ALL",
+        "criteria": [
+            {"id": "cg1", "label": "Full Month Budget Ach %", "metric": "ach_pct", "op": ">=", "target": 100},
+        ],
     },
     "budgets_2027": {},  # { "YYYY-MM": { "<sap_area_code>": full_month_budget_bdt } }
+}
+
+RADISOFT_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+    "Content-Type": "application/json",
+    "Authorization": (
+        "Bearer |#mjdfodf`lfz#;#789:1.GHIJK.23456.BCDEF#-#nfttbhf#;#Uif!Sbejtpgu!Qmvt!mjdfotf!lfz!gps!uif!"
+        "Efwfmpqnfou!Wfstjpo!ibt!fyqjsfe/!Qmfbtf!pcubjo!b!ofx!mjdfotf!lfz!gspn!zpvs!tfswjdf!qspwjefs/!"
+        ")Uijt!jt!opu!bqqmjdbcmf!up!uif!Qspevdujpo!wfstjpo*/#-#fyqjsz`ebuf#;#3134.22.14#~"
+    ),
 }
 
 
@@ -204,6 +202,116 @@ def fetch_erp_range(sess: requests.Session, ftok: str, start_str: str, end_str: 
                 return []
             time.sleep(2 * attempt)
     return []
+
+
+def fetch_radisoft_calls(start_str: str, end_str: str, ym: str, sap_set: set[str], hierarchy: dict) -> dict[str, dict]:
+    """Fetch live Radisoft Plus call counts per SAPAreaCode for [start_str..end_str] with local cache fallback."""
+    cache_path = os.path.join(DATA_DIR, f"calls_cache_{ym.replace('-', '_')}.json")
+    try:
+        zm_saps = [z["sap_code"] for z in hierarchy.get("zones", []) if z.get("sap_code")]
+        if not zm_saps:
+            r_sm = requests.post(
+                "https://radisoftplus.com/api/v1/user_list",
+                json={"work_area_t": "19020", "designation_id": 4},
+                headers=RADISOFT_HEADERS,
+                timeout=15,
+            )
+            for sm in r_sm.json().get("result", []):
+                r_zm = requests.post(
+                    "https://radisoftplus.com/api/v1/user_list",
+                    json={"work_area_t": str(sm.get("work_area_t")), "designation_id": 3},
+                    headers=RADISOFT_HEADERS,
+                    timeout=15,
+                )
+                for zm in r_zm.json().get("result", []):
+                    if zm.get("work_area_t"):
+                        zm_saps.append(str(zm["work_area_t"]))
+
+        url = "https://radisoftplus.com/api/v1/monthly_visit_plan_report/plan_call_comparison"
+        code_to_sap = {t["code"]: t["sap_code"] for t in hierarchy.get("territories", []) if t.get("code")}
+
+        def fetch_zm(zm_id: str) -> dict:
+            for attempt in range(2):
+                try:
+                    resp = requests.post(
+                        url,
+                        json={"work_area_t": zm_id, "designation_id": 3, "start_date": start_str, "end_date": end_str},
+                        headers=RADISOFT_HEADERS,
+                        timeout=35,
+                    )
+                    if resp.status_code == 200 and resp.json().get("success"):
+                        return resp.json().get("result", {}).get("dates", {})
+                except Exception:
+                    time.sleep(1)
+            return {}
+
+        agg: dict[str, dict] = {}
+        uniq_docs: dict[str, set[str]] = defaultdict(set)
+
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            for dates_dict in ex.map(fetch_zm, zm_saps):
+                if not dates_dict:
+                    continue
+                for dt, dt_obj in dates_dict.items():
+                    wa_dict = dt_obj.get("work_area_t", {})
+                    if not isinstance(wa_dict, dict):
+                        continue
+                    for wa_code, wa_info in wa_dict.items():
+                        raw_wa = str(wa_code).strip()
+                        sap = raw_wa if raw_wa in sap_set else code_to_sap.get(raw_wa, "")
+                        if not sap or not isinstance(wa_info, dict):
+                            continue
+                        drs = wa_info.get("dr_child_id", {})
+                        if not isinstance(drs, dict):
+                            continue
+                        rec = agg.setdefault(sap, {"ct": 0, "ce": 0, "cp1": 0, "daily": defaultdict(int)})
+                        for dr_id, dr_info in drs.items():
+                            if not isinstance(dr_info, dict):
+                                continue
+                            calls_list = dr_info.get("calls") or []
+                            if not isinstance(calls_list, list):
+                                continue
+                            for ce in calls_list:
+                                if not isinstance(ce, dict):
+                                    continue
+                                prods = [str(p.get("product_id", "")).upper() for p in (ce.get("products") or []) if isinstance(p, dict)]
+                                if not prods:
+                                    continue
+                                rec["ct"] += 1
+                                rec["daily"][dt] += 1
+                                uniq_docs[sap].add(str(dr_id))
+                                ep = 0
+                                for idx_p, pid in enumerate(prods):
+                                    if pid in ("EMP", "EXM") or "EXIUM" in pid:
+                                        ep = idx_p + 1
+                                        break
+                                if ep > 0:
+                                    rec["ce"] += 1
+                                if ep == 1:
+                                    rec["cp1"] += 1
+
+        if agg:
+            out = {}
+            for sap, rec in agg.items():
+                out[sap] = {
+                    "ct": rec["ct"],
+                    "ce": rec["ce"],
+                    "cp1": rec["cp1"],
+                    "cu": len(uniq_docs.get(sap, set())),
+                    "daily": dict(rec["daily"]),
+                }
+            with open(cache_path, "w", encoding="utf-8") as cf:
+                json.dump(out, cf, separators=(",", ":"))
+            tot_calls = sum(v["ct"] for v in out.values())
+            print(f"  Radisoft calls synced: {tot_calls:,} calls across {len(out)} territories.", flush=True)
+            return out
+    except Exception as exc:
+        print(f"  [!] Radisoft live fetch warning: {exc}", flush=True)
+
+    if os.path.exists(cache_path):
+        with open(cache_path, "r", encoding="utf-8") as cf:
+            return json.load(cf)
+    return {}
 
 
 def compute_working_calendar(year: int, month: int, ref_day: int, excluded_holidays: set[str]) -> dict:
@@ -367,6 +475,9 @@ def main():
     # Check if Admin provided 2027 override budgets for active month
     manual_month_budgets = config.get("budgets_2027", {}).get(ym, {})
 
+    # Pull live Radisoft Plus call data for the active month
+    calls_map = fetch_radisoft_calls(start_str, today_str, ym, sap_set, hierarchy)
+
     # Build clean per-territory payload for the active month
     terr_records = {}
     for t in hierarchy["territories"]:
@@ -378,53 +489,72 @@ def main():
         emp_sales = round(m["emp_sales"], 2) if m else 0.0
         exm_sales = round(m["exm_sales"], 2) if m else 0.0
 
-        # Build compact daily sales array aligned with cal_info["all_days"]
+        # Prorata budget: ERP official Pro.Bud Value when default Fridays calendar applies,
+        # otherwise exact working-day prorata so Admin holiday edits adjust prorata smoothly.
+        total_w = max(cal_info["total_working_days"], 1)
+        erp_pb = round(m["pro_bud"], 2) if m else 0.0
+        if not excluded and erp_pb > 0 and sap not in manual_month_budgets:
+            prorata_bud = erp_pb
+        else:
+            prorata_bud = round(full_bud * cal_info["elapsed_working_days"] / total_w, 2) if full_bud > 0 else 0.0
+
+        # Build compact daily sales + daily call arrays aligned with cal_info["all_days"]
         day_sales_list = []
+        day_calls_list = []
         days_cleared = 0
         cur_streak = 0
         best_streak = 0
         cum_before = 0.0
-        total_w = max(cal_info["total_working_days"], 1)
         base_daily_avg = full_bud / total_w if full_bud > 0 else 0.0
+
+        c_rec = calls_map.get(sap, {})
+        c_daily = c_rec.get("daily", {})
 
         w_passed = 0
         for d_meta in cal_info["all_days"]:
             ds = d_meta["date"]
             d_val = round(daily_hist.get(ds, {}).get(sap, 0.0), 2)
             day_sales_list.append(d_val)
+            day_calls_list.append(int(c_daily.get(ds, 0)))
             if ds <= latest_posted_date and d_meta["is_working"]:
                 rem_w_at_day = max(total_w - w_passed, 1)
-                day_req = max(0.0, (full_bud - cum_before) / rem_w_at_day) if full_bud > 0 else 0.0
+                # Non-decreasing daily requirement floored at initial daily budget
+                raw_day_req = (full_bud - cum_before) / rem_w_at_day if full_bud > 0 else 0.0
+                day_req = max(base_daily_avg, raw_day_req) if full_bud > 0 else 0.0
                 if full_bud > 0 and d_val >= day_req * 0.999:
                     days_cleared += 1
                     cur_streak += 1
                     if cur_streak > best_streak:
                         best_streak = cur_streak
-                elif day_req == 0 and d_val > 0:
-                    days_cleared += 1
-                    cur_streak += 1
-                    best_streak = max(best_streak, cur_streak)
                 else:
                     cur_streak = 0
                 w_passed += 1
             cum_before += d_val
 
         ach_pct = round((sales / full_bud * 100), 1) if full_bud > 0 else 0.0
+        p_ach_pct = round((sales / prorata_bud * 100), 1) if prorata_bud > 0 else ach_pct
         rem_gap = max(0.0, round(full_bud - sales, 2))
         rem_days = cal_info["remaining_working_days"]
-        next_day_req = round(rem_gap / rem_days, 2) if rem_days > 0 else rem_gap
+        raw_next_day = (rem_gap / rem_days) if rem_days > 0 else rem_gap
+        # If >=100% achieved or ahead of initial daily rate, never drop below initial daily value
+        next_day_req = round(max(base_daily_avg, raw_next_day), 2) if full_bud > 0 else 0.0
         emp_share_pct = round((emp_sales / sales * 100), 1) if sales > 0 else 0.0
         growth_val = round(sales - prvm, 2)
         growth_pct = round(((sales - prvm) / prvm * 100), 1) if prvm > 0 else 0.0
 
+        doc_exium = int(t.get("doc_exium") or 0)
+        calls_uniq = int(c_rec.get("cu", 0))
+        cov_pct = round((calls_uniq / doc_exium * 100), 1) if doc_exium > 0 else 0.0
+
         terr_records[sap] = {
             "b": round(full_bud, 2),
-            "pb": round(m["pro_bud"], 2) if m else 0.0,
+            "pb": prorata_bud,
             "s": sales,
             "pm": prvm,
             "es": emp_sales,
             "xs": exm_sales,
             "ach": ach_pct,
+            "p_ach": p_ach_pct,
             "gap": rem_gap,
             "base_day": round(base_daily_avg, 2),
             "next_day": next_day_req,
@@ -434,9 +564,15 @@ def main():
             "clr_days": days_cleared,
             "streak": cur_streak,
             "best_streak": best_streak,
+            "ct": int(c_rec.get("ct", 0)),
+            "ce": int(c_rec.get("ce", 0)),
+            "cp1": int(c_rec.get("cp1", 0)),
+            "cu": calls_uniq,
+            "cov_pct": cov_pct,
             "skus": [round(x, 2) for x in m["skus"]] if m else [0, 0, 0, 0, 0],
             "sku_buds": [round(x, 2) for x in m["sku_buds"]] if m else [0, 0, 0, 0, 0],
             "daily": day_sales_list,
+            "daily_calls": day_calls_list,
         }
 
     bundle = {
@@ -476,6 +612,7 @@ def main():
                 "es": 0.0,
                 "xs": 0.0,
                 "ach": 0.0,
+                "p_ach": 0.0,
                 "gap": round(fb, 2),
                 "base_day": round(fb / tot_w, 2),
                 "next_day": round(fb / tot_w, 2),
@@ -485,9 +622,15 @@ def main():
                 "clr_days": 0,
                 "streak": 0,
                 "best_streak": 0,
+                "ct": 0,
+                "ce": 0,
+                "cp1": 0,
+                "cu": 0,
+                "cov_pct": 0.0,
                 "skus": [0, 0, 0, 0, 0],
                 "sku_buds": [0, 0, 0, 0, 0],
                 "daily": [0.0] * len(b_cal["all_days"]),
+                "daily_calls": [0] * len(b_cal["all_days"]),
             }
         bundle["months"][b_ym] = {"calendar": b_cal, "territories": b_terrs}
 

@@ -119,7 +119,15 @@ function doPost(e) {
       if (!_verifyAdmin(body.admin_auth || body.pin || "")) {
         return _jsonOut({ ok: false, error: "Invalid Admin credentials" });
       }
-      const allowedKeys = ["app_title", "brand_subtitle", "excluded_holidays", "award_rules", "budgets_2027"];
+      const allowedKeys = [
+        "app_title",
+        "brand_subtitle",
+        "excluded_holidays",
+        "award_rules",
+        "congrats_rules",
+        "top_leaderboard_limit",
+        "budgets_2027"
+      ];
       const patch = {};
       allowedKeys.forEach((k) => {
         if (body.config && Object.prototype.hasOwnProperty.call(body.config, k)) {

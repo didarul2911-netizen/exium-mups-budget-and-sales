@@ -2,64 +2,22 @@
   "app_title": "Exium MUPS Budget and Sales",
   "brand_subtitle": "Exium (EXM + EMP)",
   "sync_interval_hours": 2,
+  "top_leaderboard_limit": 50,
   "excluded_holidays": [],
-  "award_rules": {
-    "2026-12": {
-      "award_title": "December Excellence Award",
-      "reward_label": "3,000 Award",
-      "match_mode": "ALL",
-      "criteria": [
-        {
-          "id": "c1",
-          "label": "Exium Ach %",
-          "metric": "ach_pct",
-          "op": ">=",
-          "target": 100
-        },
-        {
-          "id": "c2",
-          "label": "Sales Growth vs Last Month",
-          "metric": "growth_val",
-          "op": ">=",
-          "target": 20000
-        },
-        {
-          "id": "c3",
-          "label": "Daily Requirement Cleared Days",
-          "metric": "days_cleared",
-          "op": ">=",
-          "target": 12
-        }
-      ]
-    },
-    "2027-01": {
-      "award_title": "January 2027 MIO Award",
-      "reward_label": "3,000 Award",
-      "match_mode": "ALL",
-      "criteria": [
-        {
-          "id": "c1",
-          "label": "Exium Ach %",
-          "metric": "ach_pct",
-          "op": ">=",
-          "target": 100
-        },
-        {
-          "id": "c2",
-          "label": "Exium MUPS (EMP) Share %",
-          "metric": "emp_share_pct",
-          "op": ">=",
-          "target": 60
-        },
-        {
-          "id": "c3",
-          "label": "Daily Requirement Cleared Days",
-          "metric": "days_cleared",
-          "op": ">=",
-          "target": 14
-        }
-      ]
-    }
+  "award_rules": {},
+  "congrats_rules": {
+    "enabled": true,
+    "title": "Target Achievement Congratulations",
+    "match_mode": "ALL",
+    "criteria": [
+      {
+        "id": "cg1",
+        "label": "Full Month Budget Ach %",
+        "metric": "ach_pct",
+        "op": ">=",
+        "target": 100
+      }
+    ]
   },
   "budgets_2027": {}
 }
